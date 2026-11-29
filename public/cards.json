@@ -807,7 +807,7 @@
     "category": "Event",
     "name": "1129 1pm",
     "imageUrl": "./cards/other-1129 1pm-Hyesung-23.webp",
-    "backImageUrl": ""
+    "backImageUrl": "./cards/other-1129 1pm-Hyesung-27.webp"
   },
   {
     "id": "other-1129 1pm-Sungkook-24",
@@ -816,7 +816,7 @@
     "category": "Event",
     "name": "1129 1pm",
     "imageUrl": "./cards/other-1129 1pm-Sungkook-24.webp",
-    "backImageUrl": ""
+    "backImageUrl": "./cards/other-1129 1pm-Sungkook-28.webp"
   },
   {
     "id": "other-1129 6pm-Hyesung-25",
@@ -825,7 +825,7 @@
     "category": "Event",
     "name": "1129 6pm",
     "imageUrl": "./cards/other-1129 6pm-Hyesung-25.webp",
-    "backImageUrl": ""
+    "backImageUrl": "./cards/other-1129 6pm-Hyesung-29.webp"
   },
   {
     "id": "other-1129 6pm-Sungkook-26",
@@ -834,12 +834,12 @@
     "category": "Event",
     "name": "1129 6pm",
     "imageUrl": "./cards/other-1129 6pm-Sungkook-26.webp",
-    "backImageUrl": ""
+    "backImageUrl": "./cards/other-1129 6pm-Sungkook-30.webp"
   },
   {
     "id": "other-1129 1pm-Hyesung-27",
     "era": "other",
-    "member": "Hyesung",
+    "member": "back",
     "category": "Event",
     "name": "1129 1pm",
     "imageUrl": "./cards/other-1129 1pm-Hyesung-27.webp",
@@ -848,7 +848,7 @@
   {
     "id": "other-1129 1pm-Sungkook-28",
     "era": "other",
-    "member": "Sungkook",
+    "member": "back",
     "category": "Event",
     "name": "1129 1pm",
     "imageUrl": "./cards/other-1129 1pm-Sungkook-28.webp",
@@ -857,7 +857,7 @@
   {
     "id": "other-1129 6pm-Hyesung-29",
     "era": "other",
-    "member": "Hyesung",
+    "member": "back",
     "category": "Event",
     "name": "1129 6pm",
     "imageUrl": "./cards/other-1129 6pm-Hyesung-29.webp",
@@ -866,7 +866,7 @@
   {
     "id": "other-1129 6pm-Sungkook-30",
     "era": "other",
-    "member": "Sungkook",
+    "member": "back",
     "category": "Event",
     "name": "1129 6pm",
     "imageUrl": "./cards/other-1129 6pm-Sungkook-30.webp",
