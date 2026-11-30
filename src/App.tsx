@@ -748,7 +748,7 @@ export default function App() {
             paginatedCards.map((card) => {
               const isOwned = ownedCards.has(card.id);
               const isWanted = wantedCards.has(card.id);
-              const imgSrc = formatImageUrl(card.imageUrl || (card as any).photo, 300);
+              //const imgSrc = formatImageUrl(card.imageUrl || (card as any).photo, 300);
               const cardCat = card.category || (card as any).catagory;
               const displayMember = formatMultiMemberString(card.member, currentLang);
               const cardVer = (card as any).imgVersion || (card as any).updatedAt;
@@ -935,15 +935,16 @@ export default function App() {
             {paginatedCards.map((card, index) => {
               const isOwned = ownedCards.has(card.id);
               const isWanted = wantedCards.has(card.id);
-              // 確保這裡使用獨立且對應當前卡片的圖片來源
               const rawImgUrl = card.imageUrl || (card as any).photo;
-              const exportImgSrc = rawImgUrl?.startsWith('./') || rawImgUrl?.startsWith('cards/') 
-                ? `${window.location.origin}${import.meta.env.BASE_URL}${rawImgUrl.replace(/^\.\/?/, '')}`
-                : rawImgUrl;
+              const cardVer = (card as any).imgVersion || (card as any).updatedAt;
+              const exportImgSrc = rawImgUrl?.startsWith('./') || rawImgUrl?.startsWith('cards/')
+                ? appendVersionParam(
+                    `${window.location.origin}${import.meta.env.BASE_URL}${rawImgUrl.replace(/^\.\/?/, '')}`,
+                    cardVer
+                  )
+                : rawImgUrl ? appendVersionParam(rawImgUrl, cardVer) : '';
               const cardCat = card.category || (card as any).catagory;
               const displayMember = formatMultiMemberString(card.member, currentLang);
-              const cardVer = (card as any).imgVersion || (card as any).updatedAt;
-              const imgSrc = formatImageUrl(card.imageUrl || (card as any).photo, 300, cardVer);
               return (
                 <div
                   key={`export-${currentPage}-${card.id}-${index}`}
