@@ -114,4 +114,164 @@ def _refine_white_borders(warped_bgr, bg_median_thresh=212, max_trim_ratio=0.22)
 
 
 def crop_card(image_input, debug_dir=None, inset_ratio=0.95):
-    img = cv2.imread(image_input)
+    img = cv2.imread(image_input) if isinstance(image_input, str) else image_input
+    if img is None:
+        raise ValueError("Unable to read image for cropping")
+
+    h, w = img.shape[:2]
+    img_area = h * w
+
+    # Estimate background color in LAB from outer border strips
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    border_w = max(4, int(min(h, w) * 0.03))
+    border_pixels = np.concatenate(
+        [
+            lab[:border_w, :, :].reshape(-1, 3),
+            lab[-border_w:, :, :].reshape(-1, 3),
+            lab[:, :border_w, :].reshape(-1, 3),
+            lab[:, -border_w:, :].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    bg_lab = np.median(border_pixels, axis=0)
+
+    # Color distance from background avoids amplifying subtle white paper texture
+    dist = np.linalg.norm(lab - bg_lab, axis=2)
+    dist_u8 = np.clip(dist * 2.5, 0, 255).astype(np.uint8)
+    blurred = cv2.GaussianBlur(dist_u8, (7, 7), 0)
+
+    otsu_val, _ = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    thresh_val = max(14, min(otsu_val * 0.60, 65))
+    _, mask = cv2.threshold(blurred, thresh_val, 255, cv2.THRESH_BINARY)
+
+    open_k = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
+    close_k = cv2.getStructuringElement(cv2.MORPH_RECT, (11, 11))
+    erode_k = cv2.getStructuringElement(cv2.MORPH_RECT, (11, 11))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, open_k, iterations=1)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close_k, iterations=1)
+    mask = cv2.erode(mask, erode_k, iterations=1)
+
+    if debug_dir:
+        os.makedirs(debug_dir, exist_ok=True)
+        cv2.imwrite(os.path.join(debug_dir, "diag_dist.jpg"), blurred)
+        cv2.imwrite(os.path.join(debug_dir, "diag_mask.jpg"), mask)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    best_rect = None
+    best_score = float("inf")
+    ideal_ratio = TARGET_ASPECT_RATIO
+
+    if contours:
+        for c in contours:
+            area = cv2.contourArea(c)
+            if not (img_area * 0.20 < area < img_area * 0.85):
+                continue
+
+            hull = cv2.convexHull(c)
+            rect = cv2.minAreaRect(hull)
+            (_, _), (box_w, box_h), _ = rect
+            if box_w < 50 or box_h < 50:
+                continue
+
+            ratio = min(box_w, box_h) / max(box_w, box_h)
+            if 0.50 <= ratio <= 0.80:
+                rect_area = box_w * box_h
+                rectangularity = area / max(rect_area, 1.0)
+                score = abs(ratio - ideal_ratio) * 2.0 + (1.0 - rectangularity)
+                if score < best_score:
+                    best_score = score
+                    best_rect = rect
+
+    card_crop = None
+    if best_rect is not None:
+        pts = cv2.boxPoints(best_rect).astype("float32")
+        center = np.mean(pts, axis=0)
+        trimmed = center + (pts - center) * inset_ratio
+        trimmed[:, 0] = np.clip(trimmed[:, 0], 0, w - 1)
+        trimmed[:, 1] = np.clip(trimmed[:, 1], 0, h - 1)
+
+        warped = four_point_transform(img, trimmed)
+        if warped.shape[1] > warped.shape[0]:
+            warped = cv2.rotate(warped, cv2.ROTATE_90_CLOCKWISE)
+        card_crop = _refine_white_borders(warped, bg_median_thresh=212, max_trim_ratio=0.22)
+
+    if card_crop is None:
+        target_aspect = TARGET_ASPECT_RATIO
+        if (w / h) > target_aspect:
+            crop_h = int(h * 0.85)
+            crop_w = int(crop_h * target_aspect)
+        else:
+            crop_w = int(w * 0.85)
+            crop_h = int(crop_w / target_aspect)
+        start_x = max(0, (w - crop_w) // 2)
+        start_y = max(0, (h - crop_h) // 2)
+        card_crop = img[start_y : start_y + crop_h, start_x : start_x + crop_w]
+
+    if card_crop.shape[1] > card_crop.shape[0]:
+        card_crop = cv2.rotate(card_crop, cv2.ROTATE_90_CLOCKWISE)
+
+    return card_crop
+
+
+def apply_watermark(bgr_image, watermark_text="VVS ARCHIVE"):
+    output_height, output_width = bgr_image.shape[:2]
+
+    rgb = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2RGB)
+    base_img = Image.fromarray(rgb).convert("RGBA")
+    watermark_layer = Image.new("RGBA", (output_width, output_height), (0, 0, 0, 0))
+
+    font_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "DejaVuSans-Bold.ttf"
+    )
+    font_size = max(30, int(output_height * 0.01))
+    try:
+        font = ImageFont.truetype(font_path, font_size)
+    except IOError:
+        font = ImageFont.load_default()
+
+    dummy_draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    bbox = dummy_draw.textbbox((0, 0), watermark_text, font=font)
+    text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
+
+    padding, stamp_w, stamp_h = 20, text_w + 40, text_h + 40
+    stamp = Image.new("RGBA", (stamp_w, stamp_h), (0, 0, 0, 0))
+    stamp_draw = ImageDraw.Draw(stamp)
+    stamp_draw.text((padding + 1, padding + 1), watermark_text, fill=(0, 0, 0, 50), font=font)
+    stamp_draw.text((padding, padding), watermark_text, fill=(255, 255, 255, 50), font=font)
+
+    rotated_stamp = stamp.rotate(45, resample=Image.BICUBIC, expand=True)
+    rw, rh = rotated_stamp.size
+
+    for y in range(-rh, output_height + rh, int(rh * 0.95)):
+        row_offset = (rw // 2) if ((y // int(rh * 0.95)) % 2 == 1) else 0
+        for x in range(-rw + row_offset, output_width + rw, int(rw * 0.95)):
+            watermark_layer.alpha_composite(rotated_stamp, (x, y))
+
+    return Image.alpha_composite(base_img, watermark_layer).convert("RGB")
+
+
+def process_card_image(input_path, card_id, output_dir="public/cards"):
+    try:
+        raw_img = cv2.imread(input_path)
+        if raw_img is None:
+            raise ValueError(f"Unable to read image at: {input_path}")
+
+        balanced_bgr = apply_white_balance(raw_img)
+        cropped_bgr = crop_card(balanced_bgr)
+
+        alpha = 1.1
+        beta = 15
+        bright_bgr = cv2.convertScaleAbs(cropped_bgr, alpha=alpha, beta=beta)
+
+        standardized_bgr = cv2.resize(
+            bright_bgr, (800, 1200), interpolation=cv2.INTER_LANCZOS4
+        )
+        final_pil = apply_watermark(standardized_bgr)
+
+        os.makedirs(output_dir, exist_ok=True)
+        output_path = os.path.join(output_dir, f"{card_id}.webp")
+        final_pil.save(output_path, "WEBP", quality=85)
+        return f"./cards/{card_id}.webp"
+    except Exception as e:
+        print(f"Error processing card image {card_id}: {e}")
+        return None
