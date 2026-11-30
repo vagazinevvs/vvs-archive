@@ -3,9 +3,14 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-TARGET_ASPECT_RATIO = 55.0 / 85.0
-MIN_AREA_PERCENT = 0.25
+# TARGET_ASPECT_RATIO = 55.0 / 85.0
+# MIN_AREA_PERCENT = 0.25
 
+
+TARGET_ASPECT_RATIOS = [
+    55.0 / 85.0,  # ~0.647 (55x85mm)
+    54.0 / 90.0,  # 0.600 (90x54mm)
+]
 
 def order_points(pts):
     rect = np.zeros((4, 2), dtype="float32")
@@ -81,34 +86,34 @@ def apply_white_balance(bgr_img, max_gain=1.35):
     return np.clip(result, 0, 255).astype(np.uint8)
 
 
-def _refine_white_borders(warped_bgr, bg_median_thresh=202, max_trim_ratio=0.26):
-    """Trim outer scan paper edges using per-row/col median brightness."""
+def _refine_white_borders(warped_bgr, bg_thresh=198, max_trim_ratio=0.28):
+    """Trim outer bright scan/table margins along top, bottom, left, and right."""
     h, w = warped_bgr.shape[:2]
     gray = cv2.cvtColor(warped_bgr, cv2.COLOR_BGR2GRAY)
 
-    row_med = np.median(gray, axis=1)
-    col_med = np.median(gray, axis=0)
+    row_p = np.percentile(gray, 60, axis=1)
+    col_p = np.percentile(gray, 60, axis=0)
 
     max_y = int(h * max_trim_ratio)
     max_x = int(w * max_trim_ratio)
 
     top = 0
-    while top < max_y and row_med[top] > bg_median_thresh:
+    while top < max_y and row_p[top] > bg_thresh:
         top += 1
 
     bottom = h - 1
-    while bottom > h - 1 - max_y and row_med[bottom] > bg_median_thresh:
+    while bottom > h - 1 - max_y and row_p[bottom] > bg_thresh:
         bottom -= 1
 
     left = 0
-    while left < max_x and col_med[left] > bg_median_thresh:
+    while left < max_x and col_p[left] > bg_thresh:
         left += 1
 
     right = w - 1
-    while right > w - 1 - max_x and col_med[right] > bg_median_thresh:
+    while right > w - 1 - max_x and col_p[right] > bg_thresh:
         right -= 1
 
-    if (bottom - top) > int(h * 0.65) and (right - left) > int(w * 0.65):
+    if (bottom - top) > int(h * 0.62) and (right - left) > int(w * 0.62):
         return warped_bgr[top : bottom + 1, left : right + 1]
     return warped_bgr
 
@@ -121,9 +126,8 @@ def crop_card(image_input, debug_dir=None, inset_ratio=0.95):
     h, w = img.shape[:2]
     img_area = h * w
 
-    # Estimate background color in LAB from outer border strips
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
-    border_w = max(4, int(min(h, w) * 0.03))
+    border_w = max(5, int(min(h, w) * 0.03))
     border_pixels = np.concatenate(
         [
             lab[:border_w, :, :].reshape(-1, 3),
@@ -135,52 +139,101 @@ def crop_card(image_input, debug_dir=None, inset_ratio=0.95):
     )
     bg_lab = np.median(border_pixels, axis=0)
 
-    # Color distance from background avoids amplifying subtle white paper texture
     dist = np.linalg.norm(lab - bg_lab, axis=2)
-    dist_u8 = np.clip(dist * 2.5, 0, 255).astype(np.uint8)
-    blurred = cv2.GaussianBlur(dist_u8, (7, 7), 0)
+    dist_u8 = np.clip(dist * 3.0, 0, 255).astype(np.uint8)
+    dist_blur = cv2.GaussianBlur(dist_u8, (7, 7), 0)
 
-    otsu_val, _ = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    thresh_val = max(12, min(otsu_val * 0.55, 45))
-    _, mask = cv2.threshold(blurred, thresh_val, 255, cv2.THRESH_BINARY)
+    otsu_val, _ = cv2.threshold(dist_blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    thresh_val = max(12, min(otsu_val * 0.55, 48))
+    _, color_mask = cv2.threshold(dist_blur, thresh_val, 255, cv2.THRESH_BINARY)
 
-    open_k = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
-    close_k = cv2.getStructuringElement(cv2.MORPH_RECT, (11, 11))
-    erode_k = cv2.getStructuringElement(cv2.MORPH_RECT, (11, 11))
+    # 2. Clean edge channel: blur out paper/glare grain, use Canny, and drop small speckles
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    gray_smooth = cv2.GaussianBlur(gray, (9, 9), 0)
+    canny = cv2.Canny(gray_smooth, 45, 130)
+    canny = cv2.dilate(canny, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)), iterations=1)
+
+    canny[:border_w, :] = 0
+    canny[-border_w:, :] = 0
+    canny[:, :border_w] = 0
+    canny[:, -border_w:] = 0
+
+    # Keep only elongated/significant edge components, drop speckled glare noise
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(canny, connectivity=8)
+    edge_mask = np.zeros_like(canny)
+    min_edge_len = max(40, int(min(h, w) * 0.08))
+    for lbl in range(1, num_labels):
+        ew = stats[lbl, cv2.CC_STAT_WIDTH]
+        eh = stats[lbl, cv2.CC_STAT_HEIGHT]
+        earea = stats[lbl, cv2.CC_STAT_AREA]
+        if max(ew, eh) >= min_edge_len and earea >= min_edge_len:
+            edge_mask[labels == lbl] = 255
+
+
+    mask = cv2.bitwise_or(color_mask, edge_mask)
+    open_k = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+    close_k = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, open_k, iterations=1)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close_k, iterations=1)
-    mask = cv2.erode(mask, erode_k, iterations=1)
+
+
+    # Combine clean color mask and speckle-free edge mask
+    mask = cv2.bitwise_or(color_mask, edge_mask)
+    open_k = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+    close_k = cv2.getStructuringElement(cv2.MORPH_RECT, (13, 13))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, open_k, iterations=1)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close_k, iterations=2)
+
 
     if debug_dir:
         os.makedirs(debug_dir, exist_ok=True)
-        cv2.imwrite(os.path.join(debug_dir, "diag_dist.jpg"), blurred)
+        cv2.imwrite(os.path.join(debug_dir, "diag_dist.jpg"), dist_blur)
+        cv2.imwrite(os.path.join(debug_dir, "diag_edge.jpg"), edge_mask)
         cv2.imwrite(os.path.join(debug_dir, "diag_mask.jpg"), mask)
 
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     best_rect = None
     best_score = float("inf")
-    ideal_ratio = TARGET_ASPECT_RATIO
+    img_cx, img_cy = w * 0.5, h * 0.5
+    diag_norm = max((w**2 + h**2) ** 0.5, 1.0)
 
     if contours:
         for c in contours:
             area = cv2.contourArea(c)
-            if not (img_area * 0.20 < area < img_area * 0.85):
-                continue
-
             hull = cv2.convexHull(c)
             rect = cv2.minAreaRect(hull)
-            (_, _), (box_w, box_h), _ = rect
+            (cx, cy), (box_w, box_h), _ = rect
             if box_w < 50 or box_h < 50:
                 continue
 
             ratio = min(box_w, box_h) / max(box_w, box_h)
-            if 0.50 <= ratio <= 0.80:
-                rect_area = box_w * box_h
-                rectangularity = area / max(rect_area, 1.0)
-                score = abs(ratio - ideal_ratio) * 2.0 + (1.0 - rectangularity)
-                if score < best_score:
-                    best_score = score
-                    best_rect = rect
+            rect_area = box_w * box_h
+            rectangularity = area / max(rect_area, 1.0)
+            area_ratio = area / img_area
+
+            if debug_dir:
+                print(
+                    f"[CAND] area_ratio={area_ratio:.2f}, w={box_w:.0f}, h={box_h:.0f}, "
+                    f"ratio={ratio:.3f}, rect={rectangularity:.2f}"
+                )
+
+            if not (0.12 <= area_ratio <= 0.90):
+                continue
+            if not (0.48 <= ratio <= 0.82):
+                continue
+
+            aspect_err = min(abs(ratio - r) for r in TARGET_ASPECT_RATIOS)
+            center_dist = (((cx - img_cx) ** 2 + (cy - img_cy) ** 2) ** 0.5) / diag_norm
+            size_penalty = max(0.0, area_ratio - 0.72) * 3.0
+            score = (
+                aspect_err * 2.2
+                + (1.0 - rectangularity) * 1.2
+                + center_dist * 1.0
+                + size_penalty
+            )
+            if score < best_score:
+                best_score = score
+                best_rect = rect
 
     card_crop = None
     if best_rect is not None:
@@ -193,12 +246,13 @@ def crop_card(image_input, debug_dir=None, inset_ratio=0.95):
         warped = four_point_transform(img, trimmed)
         if warped.shape[1] > warped.shape[0]:
             warped = cv2.rotate(warped, cv2.ROTATE_90_CLOCKWISE)
-        card_crop = _refine_white_borders(
-            warped, bg_median_thresh=202, max_trim_ratio=0.26
+        card_crop = _refine_white_borders(warped, bg_thresh=198, max_trim_ratio=0.28)
+    else:
+        print("[WARN] No valid card contour found; falling back to center crop.")
+        raw_ratio = min(w, h) / max(w, h)
+        target_aspect = min(
+            TARGET_ASPECT_RATIOS, key=lambda r: abs(r - raw_ratio)
         )
-
-    if card_crop is None:
-        target_aspect = TARGET_ASPECT_RATIO
         if (w / h) > target_aspect:
             crop_h = int(h * 0.85)
             crop_w = int(crop_h * target_aspect)

@@ -80,8 +80,24 @@ const SOCIAL_GROUPS: SocialGroup[] = [
     ],
   },
 ];
+const BUILD_CACHE_VERSION =
+  (import.meta.env.VITE_CACHE_VERSION as string | undefined) ||
+  String(Date.now());
 
-const formatImageUrl = (url?: string, width?: number): string => {
+const appendVersionParam = (targetUrl: string, version?: string | number): string => {
+  const ver = version ?? BUILD_CACHE_VERSION;
+  if (!ver || targetUrl.startsWith('data:') || targetUrl.startsWith('blob:')) {
+    return targetUrl;
+  }
+  const separator = targetUrl.includes('?') ? '&' : '?';
+  return `${targetUrl}${separator}v=${encodeURIComponent(String(ver))}`;
+};
+
+const formatImageUrl = (
+  url?: string,
+  width?: number,
+  version?: string | number
+): string => {
   if (!url) return '';
 
   let absoluteUrl = url;
@@ -99,20 +115,22 @@ const formatImageUrl = (url?: string, width?: number): string => {
   if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
     if (url.startsWith('./') || url.startsWith('cards/')) {
       const cleanPath = url.replace(/^\.\/?/, '');
-      return `${import.meta.env.BASE_URL}${cleanPath}`;
+      return appendVersionParam(`${import.meta.env.BASE_URL}${cleanPath}`, version);
     }
   }
 
+  const versionedAbsoluteUrl = appendVersionParam(absoluteUrl, version);
+
   // 正式線上環境（GitHub Pages）才套用 wsrv.nl 縮圖優化
   if (width) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(absoluteUrl)}&w=${width}&q=80`;
+    return `https://wsrv.nl/?url=${encodeURIComponent(versionedAbsoluteUrl)}&w=${width}&q=80`;
   }
 
-  if (absoluteUrl.startsWith('http') && !absoluteUrl.includes('wsrv.nl')) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(absoluteUrl)}`;
+  if (versionedAbsoluteUrl.startsWith('http') && !versionedAbsoluteUrl.includes('wsrv.nl')) {
+    return `https://wsrv.nl/?url=${encodeURIComponent(versionedAbsoluteUrl)}`;
   }
 
-  return absoluteUrl;
+  return versionedAbsoluteUrl;
 };
 
 export default function App() {
@@ -733,7 +751,8 @@ export default function App() {
               const imgSrc = formatImageUrl(card.imageUrl || (card as any).photo, 300);
               const cardCat = card.category || (card as any).catagory;
               const displayMember = formatMultiMemberString(card.member, currentLang);
-
+              const cardVer = (card as any).imgVersion || (card as any).updatedAt;
+              const imgSrc = formatImageUrl(card.imageUrl || (card as any).photo, 300, cardVer);
               return (
                 <div
                   key={card.id}
@@ -923,7 +942,8 @@ export default function App() {
                 : rawImgUrl;
               const cardCat = card.category || (card as any).catagory;
               const displayMember = formatMultiMemberString(card.member, currentLang);
-
+              const cardVer = (card as any).imgVersion || (card as any).updatedAt;
+              const imgSrc = formatImageUrl(card.imageUrl || (card as any).photo, 300, cardVer);
               return (
                 <div
                   key={`export-${currentPage}-${card.id}-${index}`}
@@ -1127,7 +1147,7 @@ export default function App() {
         </div>
       </footer>
 
-      {previewCard && (
+{previewCard && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in"
           onClick={() => setPreviewCard(null)}
@@ -1145,7 +1165,13 @@ export default function App() {
               }}
             >
               <img
-                src={formatImageUrl(showBack && previewCard.backImageUrl ? previewCard.backImageUrl : (previewCard.imageUrl || (previewCard as any).photo))}
+                src={formatImageUrl(
+                  showBack && previewCard.backImageUrl
+                    ? previewCard.backImageUrl
+                    : (previewCard.imageUrl || (previewCard as any).photo),
+                  undefined,
+                  (previewCard as any).imgVersion || (previewCard as any).updatedAt
+                )}
                 alt={previewCard.name}
                 className="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.01]"
               />
