@@ -81,8 +81,8 @@ def apply_white_balance(bgr_img, max_gain=1.35):
     return np.clip(result, 0, 255).astype(np.uint8)
 
 
-def _refine_white_borders(warped_bgr, bg_median_thresh=212, max_trim_ratio=0.22):
-    """Trim outer white scan paper edges using per-row/col median brightness."""
+def _refine_white_borders(warped_bgr, bg_median_thresh=202, max_trim_ratio=0.26):
+    """Trim outer scan paper edges using per-row/col median brightness."""
     h, w = warped_bgr.shape[:2]
     gray = cv2.cvtColor(warped_bgr, cv2.COLOR_BGR2GRAY)
 
@@ -141,7 +141,7 @@ def crop_card(image_input, debug_dir=None, inset_ratio=0.95):
     blurred = cv2.GaussianBlur(dist_u8, (7, 7), 0)
 
     otsu_val, _ = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    thresh_val = max(14, min(otsu_val * 0.60, 65))
+    thresh_val = max(12, min(otsu_val * 0.55, 45))
     _, mask = cv2.threshold(blurred, thresh_val, 255, cv2.THRESH_BINARY)
 
     open_k = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
@@ -193,7 +193,9 @@ def crop_card(image_input, debug_dir=None, inset_ratio=0.95):
         warped = four_point_transform(img, trimmed)
         if warped.shape[1] > warped.shape[0]:
             warped = cv2.rotate(warped, cv2.ROTATE_90_CLOCKWISE)
-        card_crop = _refine_white_borders(warped, bg_median_thresh=212, max_trim_ratio=0.22)
+        card_crop = _refine_white_borders(
+            warped, bg_median_thresh=202, max_trim_ratio=0.26
+        )
 
     if card_crop is None:
         target_aspect = TARGET_ASPECT_RATIO
@@ -236,8 +238,12 @@ def apply_watermark(bgr_image, watermark_text="VVS ARCHIVE"):
     padding, stamp_w, stamp_h = 20, text_w + 40, text_h + 40
     stamp = Image.new("RGBA", (stamp_w, stamp_h), (0, 0, 0, 0))
     stamp_draw = ImageDraw.Draw(stamp)
-    stamp_draw.text((padding + 1, padding + 1), watermark_text, fill=(0, 0, 0, 50), font=font)
-    stamp_draw.text((padding, padding), watermark_text, fill=(255, 255, 255, 50), font=font)
+    stamp_draw.text(
+        (padding + 1, padding + 1), watermark_text, fill=(0, 0, 0, 50), font=font
+    )
+    stamp_draw.text(
+        (padding, padding), watermark_text, fill=(255, 255, 255, 50), font=font
+    )
 
     rotated_stamp = stamp.rotate(45, resample=Image.BICUBIC, expand=True)
     rw, rh = rotated_stamp.size
