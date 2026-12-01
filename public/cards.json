@@ -603,15 +603,6 @@
     "backImageUrl": ""
   },
   {
-    "id": "swy-260808-sk-2",
-    "era": "Still With You",
-    "member": "Sungkook",
-    "category": "Video Call",
-    "name": "260808",
-    "imageUrl": "./cards/swy-260808-sk-2.webp",
-    "backImageUrl": ""
-  },
-  {
     "id": "swy-260805-hs-1",
     "era": "Still With You",
     "member": "Hyesung",
@@ -711,11 +702,20 @@
     "backImageUrl": ""
   },
   {
+    "id": "swy-260808-sk-2",
+    "era": "Still With You",
+    "member": "Sungkook",
+    "category": "Video Call",
+    "name": "260808",
+    "imageUrl": "./cards/swy-260808-sk-2.webp",
+    "backImageUrl": ""
+  },
+  {
     "id": "other-1129 1pm-Hyesung-23",
     "era": "other",
     "member": "Hyesung",
     "category": "Event",
-    "name": "1129 1pm",
+    "name": "261129 1pm",
     "imageUrl": "./cards/other-1129 1pm-Hyesung-23.webp",
     "backImageUrl": "./cards/other-1129 1pm-Hyesung-23-b.webp"
   },
@@ -724,7 +724,7 @@
     "era": "other",
     "member": "Sungkook",
     "category": "Event",
-    "name": "1129 1pm",
+    "name": "261129 1pm",
     "imageUrl": "./cards/other-1129 1pm-Sungkook-24.webp",
     "backImageUrl": "./cards/other-1129 1pm-Sungkook-24-b.webp"
   },
@@ -733,7 +733,7 @@
     "era": "other",
     "member": "Hyesung",
     "category": "Event",
-    "name": "1129 6pm",
+    "name": "261129 6pm",
     "imageUrl": "./cards/other-1129 6pm-Hyesung-25.webp",
     "backImageUrl": "./cards/other-1129 6pm-Hyesung-25-b.webp"
   },
@@ -742,8 +742,17 @@
     "era": "other",
     "member": "Sungkook",
     "category": "Event",
-    "name": "1129 6pm",
+    "name": "261129 6pm",
     "imageUrl": "./cards/other-1129 6pm-Sungkook-26.webp",
     "backImageUrl": "./cards/other-1129 6pm-Sungkook-26-b.webp"
+  },
+  {
+    "id": "swy-260805-Hyesung, Sungkook-27",
+    "era": "swy",
+    "member": "Hyesung, Sungkook",
+    "category": "Video Call",
+    "name": "260805",
+    "imageUrl": "./cards/swy-260805-Hyesung, Sungkook-27.webp",
+    "backImageUrl": ""
   }
 ]
